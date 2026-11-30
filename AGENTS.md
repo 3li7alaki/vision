@@ -218,7 +218,7 @@ port safe and a bookmark stable.
 
 - Binds `127.0.0.1:4747` only. Do not add a `--host` flag: the only way off this machine is
   `tailscale serve` (tailnet only, never funnel), so the phone can review.
-- `server/remote.go` decides who that is. A request is remote if its Host is not a loopback name or
+- `cli/internal/server/remote.go` decides who that is. A request is remote if its Host is not a loopback name or
   it carries `X-Forwarded-Host` or `X-Forwarded-For`, which serve always overwrites. A remote
   request needs `Tailscale-User-Login` to match `~/.config/vision/trusted-user` (missing file means
   nobody), and never reaches snap or withdraw. `http.CrossOriginProtection` wraps everything,
