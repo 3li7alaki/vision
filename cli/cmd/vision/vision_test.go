@@ -389,7 +389,7 @@ func TestSnapChecksViewportBeforePosting(t *testing.T) {
 	if err := os.WriteFile(path, data.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	script := "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = -o ] && cp '" + path + "' \"$2\"; shift; done\nprintf '%s\\n' '{\"url\":\"http://localhost:3000/cart\",\"colorScheme\":\"light\",\"image\":{\"coordinateSpace\":\"viewport\",\"viewport\":{\"w\":1440,\"h\":900}}}'\n"
+	script := "#!/bin/sh\ncase \"$*\" in *eval*) echo '{\"result\":false}'; exit 0;; esac\nwhile [ $# -gt 0 ]; do [ \"$1\" = -o ] && cp '" + path + "' \"$2\"; shift; done\nprintf '%s\\n' '{\"url\":\"http://localhost:3000/cart\",\"image\":{\"coordinateSpace\":\"viewport\",\"viewport\":{\"w\":1440,\"h\":900}}}'\n"
 	if err := os.WriteFile(filepath.Join(dir, "pinchtab"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}

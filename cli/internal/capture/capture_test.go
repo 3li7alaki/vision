@@ -220,16 +220,17 @@ func TestSchemeArgsAimAtTheCapturedTab(t *testing.T) {
 	}
 }
 
-func TestConditionsPermissiveShapes(t *testing.T) {
-	raw := map[string]any{
-		"viewport":    map[string]any{"width": float64(375), "height": float64(812)},
-		"dpr":         float64(2),
-		"page":        map[string]any{"url": "http://localhost:3000/checkout"},
-		"colorScheme": "dark",
+func TestConditionsReadPinchtabsShape(t *testing.T) {
+	var raw map[string]any
+	body := `{"url":"http://localhost:3000/checkout","tabId":"T1","image":{"coordinateSpace":"viewport",
+	  "devicePixelRatio":2,"viewport":{"w":375,"h":812,"scrollX":0,"scrollY":0}}}`
+	if err := json.Unmarshal([]byte(body), &raw); err != nil {
+		t.Fatal(err)
 	}
 	got := conditions(raw)
-	if got.Width != 375 || got.Height != 812 || got.DPR != 2 || got.URL == "" || got.Scheme != "dark" {
-		t.Fatalf("unexpected conditions: %#v", got)
+	want := store.Conditions{Width: 375, Height: 812, DPR: 2, URL: "http://localhost:3000/checkout"}
+	if got != want {
+		t.Fatalf("conditions = %#v, want %#v", got, want)
 	}
 }
 
@@ -249,13 +250,23 @@ func fakePinchtab(t *testing.T, doc image.Image) string {
 	f.Close()
 	// A plain capture answers with $VISION_TEST_PLAIN when a test sets it, so a test can make
 	// the plain and whole-document responses differ the way pinchtab's do.
-	script := "#!/bin/sh\necho \"$@\" >> " + argsPath + "\ncase \"$*\" in *--beyond-viewport*) body=$VISION_TEST_CAPTURE;; *) body=${VISION_TEST_PLAIN:-$VISION_TEST_CAPTURE};; esac\n" +
+	script := "#!/bin/sh\necho \"$@\" >> " + argsPath + "\ncase \"$*\" in *eval*) echo '{\"result\":false}'; exit 0;; esac\ncase \"$*\" in *--beyond-viewport*) body=$VISION_TEST_CAPTURE;; *) body=${VISION_TEST_PLAIN:-$VISION_TEST_CAPTURE};; esac\n" +
 		"while [ $# -gt 0 ]; do [ \"$1\" = -o ] && cp " + docPath + " \"$2\"; shift; done\nprintf '%s\\n' \"$body\"\n"
 	if err := os.WriteFile(filepath.Join(dir, "pinchtab"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return argsPath
+}
+
+func captureCalls(args []byte) []string {
+	var calls []string
+	for _, line := range strings.Split(strings.TrimSpace(string(args)), "\n") {
+		if strings.HasPrefix(line, "capture ") {
+			calls = append(calls, line)
+		}
+	}
+	return calls
 }
 
 // A document image whose every pixel encodes its own position, so a crop that lands on the
@@ -277,7 +288,7 @@ func TestTakeRefusesBlankTab(t *testing.T) {
 		`{"url":"about:blank"}`,
 		`{"page":{"url":"about:blank"}}`,
 		`{}`,
-		`{"url":"http://localhost:3000/cart","colorScheme":"light","image":{"viewport":{"w":4,"h":3}}}`,
+		`{"url":"http://localhost:3000/cart","image":{"viewport":{"w":4,"h":3}}}`,
 	} {
 		t.Setenv("VISION_TEST_CAPTURE", body)
 		shot, err := Take(context.Background(), "")
@@ -333,7 +344,7 @@ func TestCaptureErrorWedgeGuidance(t *testing.T) {
 // rows of this image (cropping at scrollY 50 would refuse a 30x20 image).
 func TestTakeKeepsAnExactPlainCapture(t *testing.T) {
 	argsPath := fakePinchtab(t, positional(60, 40))
-	t.Setenv("VISION_TEST_CAPTURE", `{"url":"http://localhost:3000/cart","colorScheme":"light",
+	t.Setenv("VISION_TEST_CAPTURE", `{"url":"http://localhost:3000/cart",
 	  "image":{"coordinateSpace":"viewport","devicePixelRatio":2,"viewport":{"w":30,"h":20,"scrollX":5,"scrollY":50}},
 	  "snapshot":{"nodes":[{"role":"button","name":"Withdraw","depth":3,"visible":true,"boundingBox":{"x":8,"y":5,"w":12,"h":4}}]}}`)
 	shot, err := Take(context.Background(), "")
@@ -341,7 +352,7 @@ func TestTakeKeepsAnExactPlainCapture(t *testing.T) {
 		t.Fatal(err)
 	}
 	args, _ := os.ReadFile(argsPath)
-	if lines := strings.Split(strings.TrimSpace(string(args)), "\n"); len(lines) != 1 || strings.Contains(lines[0], "--beyond-viewport") {
+	if lines := captureCalls(args); len(lines) != 1 || strings.Contains(lines[0], "--beyond-viewport") {
 		t.Fatalf("want one plain capture, got: %s", args)
 	}
 	img, err := png.Decode(bytes.NewReader(shot.PNG))
@@ -363,9 +374,9 @@ func TestTakeKeepsAnExactPlainCapture(t *testing.T) {
 // noticed.
 func TestTakeCutsTheViewportOutOfTheDocument(t *testing.T) {
 	argsPath := fakePinchtab(t, positional(40, 100))
-	t.Setenv("VISION_TEST_PLAIN", `{"url":"http://localhost:3000/cart","colorScheme":"light",
+	t.Setenv("VISION_TEST_PLAIN", `{"url":"http://localhost:3000/cart",
 	  "image":{"coordinateSpace":"viewport","devicePixelRatio":1,"viewport":{"w":30,"h":20,"scrollX":5,"scrollY":50}}}`)
-	t.Setenv("VISION_TEST_CAPTURE", `{"url":"http://localhost:3000/cart","colorScheme":"light",
+	t.Setenv("VISION_TEST_CAPTURE", `{"url":"http://localhost:3000/cart",
 	  "image":{"coordinateSpace":"document","devicePixelRatio":1,"viewport":{"w":30,"h":20,"scrollX":5,"scrollY":50}},
 	  "snapshot":{"nodes":[{"role":"button","name":"Withdraw","depth":3,"visible":true,"boundingBox":{"x":8,"y":55,"w":12,"h":4}}]}}`)
 	shot, err := Take(context.Background(), "")
@@ -373,7 +384,7 @@ func TestTakeCutsTheViewportOutOfTheDocument(t *testing.T) {
 		t.Fatal(err)
 	}
 	args, _ := os.ReadFile(argsPath)
-	lines := strings.Split(strings.TrimSpace(string(args)), "\n")
+	lines := captureCalls(args)
 	if len(lines) != 2 || strings.Contains(lines[0], "--beyond-viewport") || !strings.Contains(lines[1], "capture --json --beyond-viewport") {
 		t.Fatalf("want a plain capture, then a whole-document render: %s", args)
 	}
@@ -397,7 +408,7 @@ func TestTakeCutsTheViewportOutOfTheDocument(t *testing.T) {
 
 func TestTakeElementKeepsViewportConditions(t *testing.T) {
 	fakePinchtab(t, positional(8, 4))
-	t.Setenv("VISION_TEST_CAPTURE", `{"url":"http://localhost:3000/cart","colorScheme":"light",
+	t.Setenv("VISION_TEST_CAPTURE", `{"url":"http://localhost:3000/cart",
 	  "image":{"coordinateSpace":"clip","devicePixelRatio":1,"clip":{"w":8,"h":4,"x":0,"y":900},
 	  "viewport":{"w":390,"h":844,"scrollX":0,"scrollY":0}}}`)
 	shot, err := Take(context.Background(), "footer")

@@ -23,8 +23,8 @@ The human owns the verdict. Nothing else does.
 
 1. vision never drives a browser. PinchTab does, and vision shells out to it for the capture.
 2. A human pressing ok is the only approval that exists. No model verdict is stored as one.
-3. Shots, notes, and baselines are append-only and immutable. No command makes a queue look
-   clean.
+3. Records are append-only and immutable. Shot and baseline files are reclaimed only once no
+   pending review needs them or their key is retired. No command makes a queue look clean.
 4. Unchanged shots never reach the human. Changed shots always do.
 5. A diff is never rendered across mismatched capture conditions. A fake diff is worse than none,
    because it teaches the reviewer to stop looking.

@@ -55,10 +55,14 @@ belongs somewhere else.
 ```bash
 vision snap <key> [--as <variant> | --dim k=v...] [--selector <css>] [--meta k=v...] [--note <text>] [--json]
 vision add <key> <file> [--as <variant>] [--meta k=v...] [--note <text>] [--json]
-vision discard <key> [--as <variant>] [--json]
-vision notes [--unread | --since <duration> | --open | --wait <duration>] [--flagged] [--session <id>] [--json]
-vision session join <thread> | vision session thread [--json]
-vision on | off | status [--session <id>] [--json]
+vision discard <key> [--as <variant>] [--json] [--dim k=v... instead of --as]
+vision retire <key|glob> [--as <variant>] --reason <text> [--json] [--dim k=v... instead of --as]
+vision notes [--unread | --since <duration> | --open (requires --session) | --wait <duration>] [--flagged] [--session <id>] [--json]
+vision on | off
+vision status [--session <id>] [--json]
+vision session join <thread>
+vision session thread [--json]
+vision --version
 ```
 
 Capture, read back, and run the daemon are the core. `session` exists because a handoff mints
@@ -225,8 +229,9 @@ port safe and a bookmark stable.
   because a tailnet identity rides the connection and any page on the phone could post as you.
 - The gallery has a touch layer for the phone: buttons instead of key hints, and one finger on
   the shot for everything (tap pins, hold then drag draws a box, sideways pages, down refreshes),
-  holding compare for the baseline, and bottom sheets. No zoom and no scroll: the owner found
-  both janky, so the shot always fits whole. It lives under `:root.touch`, which the
+  holding compare for the baseline, and bottom sheets. The shot always arrives fitted whole, with
+  no page scroll. Two fingers zoom it up to 4x around the pinch, one finger pans while zoomed and
+  still pins and draws, and a pinch back under 1.08x or the next card fits it again. It lives under `:root.touch`, which the
   head script sets from `pointer: coarse` or `?touch`, because no headless browser can claim a
   touchscreen. Check it with `/?mock&touch` at 360x700; the keyboard flow must stay untouched.
 - Reached at `http://vision.test:4747` through a hosts entry. Never `.local`, which is Bonjour on

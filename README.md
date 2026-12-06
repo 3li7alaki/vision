@@ -72,13 +72,15 @@ It fixes the first, re-snaps, and the card closes.
 
 ```bash
 vision snap <key> [--as <variant>] [--note <text>]   take the picture
+vision add <key> <file> [--as <variant>]           queue a recording or file
 vision discard <key> [--as <variant> | --dim k=v...] [--json]     withdraw pending shots
 vision retire <key|glob> [--as <variant> | --dim k=v...] --reason <text> [--json]
-vision notes [--unread | --since <duration> | --open] [--flagged] [--session <id>]
+vision notes [--unread | --since <duration> | --open | --wait <duration>] [--flagged] [--session <id>]
 vision status [--session <id>] [--json]            count pending reviews
 vision on | off                                  the daemon
 vision session join <thread>                     continue a handoff
 vision session thread [--json]                    show current thread
+vision --version                                  print the version
 ```
 
 A key is `<feature>/<slug>`, the same shape as a

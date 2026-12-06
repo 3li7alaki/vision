@@ -157,6 +157,7 @@ func TestSnapRecordsThread(t *testing.T) {
 		t.Fatal(err)
 	}
 	script := `#!/bin/sh
+case "$*" in *eval*) echo '{"result":false}'; exit 0;; esac
 while [ "$#" -gt 0 ]; do
   if [ "$1" = "-o" ]; then
     cp "$VISION_TEST_PNG" "$2" || exit 1
@@ -164,7 +165,7 @@ while [ "$#" -gt 0 ]; do
   fi
   shift
 done
-printf '%s\n' '{"url":"http://localhost/cart","colorScheme":"light","image":{"viewport":{"w":1,"h":1}}}'
+printf '%s\n' '{"url":"http://localhost/cart","image":{"viewport":{"w":1,"h":1}}}'
 `
 	if err := os.WriteFile(filepath.Join(dir, "pinchtab"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)

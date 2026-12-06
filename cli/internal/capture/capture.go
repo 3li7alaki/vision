@@ -94,16 +94,8 @@ func Take(ctx context.Context, selector string) (Result, error) {
 	path := f.Name()
 	f.Close()
 	defer os.Remove(path)
-	// A full shot tries a plain capture first, because a whole-document render
-	// (--beyond-viewport) re-lays the page out at full height and two real shots came back
-	// wrong that way while a plain capture of the same tab was right: marketplace checkout
-	// lost Tap's cross-origin card iframe and its sticky header landed mid-page
-	// (2026-10-17), and barada's Radix overlay scrolled inside a fixed container stitched
-	// page and overlay together at 360x700 --mobile (2026-10-21). A simple local fixture
-	// with the same parts did not reproduce either, so the trigger is in those pages.
-	// Element shots are clipped by PinchTab either way, so they keep the original arguments.
-	wholeDocument := selector != ""
-	raw, err := shoot(ctx, path, selector, wholeDocument)
+	elementShot := selector != ""
+	raw, err := shoot(ctx, path, selector, elementShot)
 	if err != nil {
 		return Result{}, err
 	}
@@ -119,12 +111,11 @@ func Take(ctx context.Context, selector string) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	if !wholeDocument && !exactViewport(pngData, object(raw, "image"), c.DPR) {
-		// The fallback for a pinchtab whose plain capture is the window surface. A
-		// whole-document render is Chrome painting the page itself, so an emulated viewport
-		// wider than the random window (1280x720 up to 2560x1440 in pinchtab 0.15.2) is not
-		// left unpainted white; it is cropped back to the viewport below. Puppeteer captures
-		// this way by default (captureBeyondViewport) for the same reason.
+	if !elementShot && !exactViewport(pngData, object(raw, "image"), c.DPR) {
+		// shortcut: pinchtab 0.15.2's plain capture is the window surface, so this falls back to
+		// a whole-document render, which mangled two real pages and so never goes first
+		// (be2fc87). Delete the fallback once a release contains
+		// https://github.com/pinchtab/pinchtab/commit/effbe1139589.
 		if raw, err = shoot(ctx, path, selector, true); err != nil {
 			return Result{}, err
 		}
@@ -137,9 +128,7 @@ func Take(ctx context.Context, selector string) (Result, error) {
 	if pngData, err = cropCapture(pngData, object(raw, "image"), c.DPR); err != nil {
 		return Result{}, err
 	}
-	if c.Scheme == "" {
-		c.Scheme = scheme(ctx, text(raw["tabId"]))
-	}
+	c.Scheme = scheme(ctx, text(raw["tabId"]))
 	return Result{PNG: pngData, Conditions: c, Raw: raw, Elements: elements(raw)}, nil
 }
 
@@ -288,24 +277,14 @@ func schemeFrom(out []byte) string {
 	return "light"
 }
 
-// Field names verified live against pinchtab 127.0.0.1:9867 on 2026-08-10: the real
-// response nests the viewport under image as {"image":{"viewport":{"w":1536,"h":721},
-// "devicePixelRatio":1},"url":"..."}. The looser aliases below are kept as fallbacks in
-// case a later pinchtab flattens it.
-//
-// The capture response carries no color scheme at all, so Scheme is filled by a separate
-// eval below rather than read from here.
 func conditions(raw map[string]any) store.Conditions {
 	image := object(raw, "image")
 	viewport := object(image, "viewport")
-	flat := object(raw, "viewport")
-	page := object(raw, "page")
 	return store.Conditions{
-		Width:  integer(first(viewport["w"], viewport["width"], flat["w"], flat["width"], raw["width"], raw["viewportWidth"])),
-		Height: integer(first(viewport["h"], viewport["height"], flat["h"], flat["height"], raw["height"], raw["viewportHeight"])),
-		DPR:    number(first(image["devicePixelRatio"], flat["devicePixelRatio"], raw["devicePixelRatio"], raw["dpr"])),
-		URL:    text(first(raw["url"], page["url"])),
-		Scheme: text(first(raw["colorScheme"], raw["scheme"])),
+		Width:  integer(viewport["w"]),
+		Height: integer(viewport["h"]),
+		DPR:    number(image["devicePixelRatio"]),
+		URL:    text(raw["url"]),
 	}
 }
 

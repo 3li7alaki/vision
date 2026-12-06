@@ -17,10 +17,21 @@ go vet ./...
 go test ./... -count=1
 cd ..
 git diff --check
+scripts/check-comments.sh origin/main
 ```
+
+A change to `cli/internal/capture` also runs the live PinchTab contract test against your own
+instance (`eval "$(pt claim --allow-domain 127.0.0.1)" && VISION_LIVE_PINCHTAB=1 go test
+./internal/capture -run Live -count=1` from `cli/`). CI has no PinchTab, so it skips there.
+
+New Go comments are refused unless they are a file header, a directive, a constraint we cannot
+change with a link to it, or a ponytail shortcut marker
+(`shortcut: <the limit>, <when to upgrade>`). Say what with names, types and tests; put why in the commit
+message.
 
 Add focused tests for new behavior. Do not add repo-local state or `vision` entries to
 `.gitignore`; tests use `VISION_STATE_HOME`.
 
-Two rules that are not negotiable, because they are the point: nothing mutates or deletes a shot,
-a note, or a baseline, and no approve-all shortcut is ever added to the gallery.
+Two rules that are not negotiable, because they are the point: nothing rewrites or deletes a line of
+the ledgers (`index.jsonl`, `notes.jsonl`, `withdrawn.jsonl`), and no approve-all shortcut is
+ever added to the gallery. Shot and baseline files are reclaimed only once nothing needs them.

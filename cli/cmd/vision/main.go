@@ -27,6 +27,11 @@ import (
 const endpoint = "http://127.0.0.1:4747"
 const galleryURL = "http://vision.test:4747"
 
+const (
+	healthProbeTimeout = 300 * time.Millisecond
+	daemonStartBudget  = 5 * time.Second
+)
+
 func viewURL(project, thread string) string {
 	if project == "" {
 		return galleryURL
@@ -765,8 +770,7 @@ func on(args []string) error {
 	if err != nil {
 		return err
 	}
-	// Five seconds is a guess above this box's sub-second start; adjust it if measured startup needs more headroom.
-	if err := waitHealthy(endpoint+"/health", 5*time.Second); err != nil {
+	if err := waitHealthy(endpoint+"/health", daemonStartBudget); err != nil {
 		log := "~/Library/Logs/vision.log"
 		if runtime.GOOS == "linux" {
 			log = "journalctl --user -u vision.service"
@@ -795,7 +799,7 @@ func off(args []string) error {
 	if err := removeService(); err != nil {
 		return err
 	}
-	client := &http.Client{Timeout: 300 * time.Millisecond}
+	client := &http.Client{Timeout: healthProbeTimeout}
 	if resp, err := client.Get(endpoint + "/health"); err == nil {
 		resp.Body.Close()
 		fmt.Fprintln(os.Stderr, "vision: something still answers on 127.0.0.1:4747 (a hand-started vision _serve?); find it with: lsof -iTCP:4747 -sTCP:LISTEN")
@@ -836,9 +840,7 @@ func status(args []string) error {
 		}
 		openFlags = len(flags)
 	}
-	// Short timeout because a status line polls this on a timer: a wedged daemon must cost
-	// the caller a blink, not a second.
-	client := &http.Client{Timeout: 300 * time.Millisecond}
+	client := &http.Client{Timeout: healthProbeTimeout}
 	resp, err := client.Get(endpoint + "/health")
 	if err != nil {
 		if *asJSON {
@@ -901,7 +903,7 @@ func waitHealthy(healthURL string, timeout time.Duration) error {
 	if err != nil {
 		return err
 	}
-	client := &http.Client{Timeout: 300 * time.Millisecond}
+	client := &http.Client{Timeout: healthProbeTimeout}
 	for ctx.Err() == nil {
 		resp, err := client.Do(req)
 		if err == nil {

@@ -32,3 +32,13 @@ jobs:
             echo "found an em dash or an en dash. Use a comma, a colon, parentheses, or a full stop."
             exit 1
           fi
+
+  comments:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: scripts/check-comments.test.sh
+      - name: no new explaining comments
+        run: scripts/check-comments.sh "${{ github.event.pull_request.base.sha || github.event.before }}"
