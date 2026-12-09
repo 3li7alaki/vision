@@ -14,7 +14,7 @@ import "strings"
 // because the arguments were wrong is a different thing and stays on stderr, non-zero.
 //
 // -h or --help anywhere before "--" is help, so `<tool> <sub> --help` never reaches a
-// subcommand parser that rejects it as an unknown flag (mint, blueprint and vision each
+// subcommand parser that rejects it as an unknown flag (mint and vision each
 // shipped that bug). args[0] then names the subcommand, for a tool with per-command usage.
 // Scanning stops at "--" because what follows is a passthrough command line. Right after a
 // flag, -h may be that flag's value (`spec new --goal -h`), so it is left to the parser.
