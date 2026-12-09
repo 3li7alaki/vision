@@ -83,8 +83,8 @@ vision session thread [--json]                    show current thread
 vision --version                                  print the version
 ```
 
-A key is `<feature>/<slug>`, the same shape as a
-[blueprint](https://github.com/3li7alaki/blueprint) requirement slug. A `#n` suffix marks a step
+A key is `<feature>/<slug>`, the same shape as a spec's
+requirement slug. A `#n` suffix marks a step
 in a flow and the gallery lays those out as a filmstrip.
 
 Use `vision notes --session <id> --unread` to read verdicts for your session's thread with its
@@ -144,8 +144,6 @@ independent of cursor delivery.
 ## What it is not
 
 - Not a browser driver. That is [PinchTab](https://pinchtab.com), and vision shells out to it.
-- Not a decision about what is worth building. That is
-  [blueprint](https://github.com/3li7alaki/blueprint).
 - Not a completion verdict. That is [mint](https://github.com/3li7alaki/mint). vision produces
   evidence and certifies nothing.
 - Not a dev server, a seeder, or a login manager. The agent already knows how to reach the page.

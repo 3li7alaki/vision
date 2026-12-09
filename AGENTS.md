@@ -88,8 +88,8 @@ Every command takes `--json`. Human output is never the integration protocol.
 
 ## Keys and variants
 
-A key is `<feature>/<slug>`, deliberately the same shape as a blueprint requirement slug, so a
-screenshot and the sentence it is supposed to satisfy can find each other.
+A key is `<feature>/<slug>`, deliberately the same shape as a spec's requirement slug
+(`docs/specs/<feature>.md`), so a screenshot and the sentence it is supposed to satisfy can find each other.
 
 A `#n` suffix marks a step in a flow: `checkout/happy-path#1`. The gallery sorts on the number
 and renders those as a filmstrip. That is the only place in the codebase that knows flows exist;

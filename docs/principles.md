@@ -49,8 +49,6 @@ would produce exactly the green checkmark with nothing behind it that made this 
 ## What vision is not
 
 - Not a browser driver. That is [PinchTab](https://pinchtab.com).
-- Not a decision about what is worth building. That is
-  [blueprint](https://github.com/3li7alaki/blueprint).
 - Not a completion verdict. That is [mint](https://github.com/3li7alaki/mint). vision produces
   evidence and certifies nothing; it is an instrument, on the same shelf as a test runner.
 - Not proof that an interface is good. A screenshot proves a render happened. A human deciding it

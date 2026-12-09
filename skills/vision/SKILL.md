@@ -56,7 +56,7 @@ moment. Keep a recording short and about one thing, because the human watches al
 
 ## Keys and variants
 
-A key is `<feature>/<slug>`, the same shape as a blueprint requirement slug, so a screenshot and
+A key is `<feature>/<slug>`, the same shape as a spec's requirement slug, so a screenshot and
 the sentence it is meant to satisfy can find each other. Use the real slug when the repo has one.
 
 A `#n` suffix marks a step in a flow, and the gallery lays those out as a filmstrip:
