@@ -90,8 +90,9 @@ Two things to know about that table before you blame the page:
 The height is 700 so every recorded baseline keeps one size, which means a phone shot shows the
 top 700 px of the page, not a real phone's 844. Anything below that fold is unreviewed, and
 shooting it means a second key, not a taller viewport. The real browser window does not limit
-any of these sizes: vision renders the page beyond the window and crops to the viewport, so a
-viewport larger than the browser window still captures fully.
+any of these sizes: PinchTab's carry build captures the emulated viewport itself, so a viewport
+larger than the browser window still captures fully. An older PinchTab returns the window
+surface instead, and vision refuses that snap and names `scripts/pinchtab-carry`.
 
 Shooting two phone widths needs a second axis, not a second width. `--dim vp=mobile` cannot tell
 them apart, so use `--dim case=narrow` alongside it or the two shots will fight over one baseline.

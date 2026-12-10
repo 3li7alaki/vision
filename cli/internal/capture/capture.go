@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -65,14 +66,10 @@ func shoot(ctx context.Context, path, selector string, wholeDocument bool) (map[
 	return raw, nil
 }
 
-// exactViewport reports whether a plain capture is already the viewport it claims to be:
-// viewport coordinates, and pixels equal to its size times its device pixel ratio.
-//
-// pinchtab 0.15.2 answers a plain capture with the window's own surface, at the screen's
-// scale and whatever size the window happens to be (measured 2026-11-01: 2560x1400 for a
-// page reporting 1280x700 at dpr 1). pinchtab main since effbe113 composites a clip of the
-// viewport, so the image matches its metadata exactly. Checking the contract instead of a
-// version string keeps working on dev builds and switches over the day a release ships.
+// pinchtab 0.15.2 captures the window surface at screen scale, not the emulated viewport:
+// https://github.com/pinchtab/pinchtab/pull/700
+var errWindowSurface = errors.New("pinchtab captured the window surface, not the viewport: this pinchtab predates pinchtab#700; run scripts/pinchtab-carry in dotfiles")
+
 func exactViewport(data []byte, captureImage map[string]any, dpr float64) bool {
 	if text(captureImage["coordinateSpace"]) != "viewport" {
 		return false
@@ -112,18 +109,7 @@ func Take(ctx context.Context, selector string) (Result, error) {
 		return Result{}, err
 	}
 	if !elementShot && !exactViewport(pngData, object(raw, "image"), c.DPR) {
-		// shortcut: pinchtab 0.15.2's plain capture is the window surface, so this falls back to
-		// a whole-document render, which mangled two real pages and so never goes first
-		// (be2fc87). Delete the fallback once a release contains
-		// https://github.com/pinchtab/pinchtab/commit/effbe1139589.
-		if raw, err = shoot(ctx, path, selector, true); err != nil {
-			return Result{}, err
-		}
-		c = conditions(raw)
-		c.Selector = selector
-		if pngData, err = os.ReadFile(path); err != nil {
-			return Result{}, err
-		}
+		return Result{}, errWindowSurface
 	}
 	if pngData, err = cropCapture(pngData, object(raw, "image"), c.DPR); err != nil {
 		return Result{}, err

@@ -248,9 +248,7 @@ func fakePinchtab(t *testing.T, doc image.Image) string {
 		t.Fatal(err)
 	}
 	f.Close()
-	// A plain capture answers with $VISION_TEST_PLAIN when a test sets it, so a test can make
-	// the plain and whole-document responses differ the way pinchtab's do.
-	script := "#!/bin/sh\necho \"$@\" >> " + argsPath + "\ncase \"$*\" in *eval*) echo '{\"result\":false}'; exit 0;; esac\ncase \"$*\" in *--beyond-viewport*) body=$VISION_TEST_CAPTURE;; *) body=${VISION_TEST_PLAIN:-$VISION_TEST_CAPTURE};; esac\n" +
+	script := "#!/bin/sh\necho \"$@\" >> " + argsPath + "\ncase \"$*\" in *eval*) echo '{\"result\":false}'; exit 0;; esac\nbody=$VISION_TEST_CAPTURE\n" +
 		"while [ $# -gt 0 ]; do [ \"$1\" = -o ] && cp " + docPath + " \"$2\"; shift; done\nprintf '%s\\n' \"$body\"\n"
 	if err := os.WriteFile(filepath.Join(dir, "pinchtab"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
@@ -288,7 +286,7 @@ func TestTakeRefusesBlankTab(t *testing.T) {
 		`{"url":"about:blank"}`,
 		`{"page":{"url":"about:blank"}}`,
 		`{}`,
-		`{"url":"http://localhost:3000/cart","image":{"viewport":{"w":4,"h":3}}}`,
+		`{"url":"http://localhost:3000/cart","image":{"coordinateSpace":"viewport","viewport":{"w":4,"h":3}}}`,
 	} {
 		t.Setenv("VISION_TEST_CAPTURE", body)
 		shot, err := Take(context.Background(), "")
@@ -367,42 +365,19 @@ func TestTakeKeepsAnExactPlainCapture(t *testing.T) {
 	}
 }
 
-// When the plain capture is the window surface instead (pinchtab 0.15.2: screen scale, any
-// window size), Take falls back to a whole-document render and cuts the scrolled viewport
-// out of it. A plain capture in a window smaller than the emulated viewport came back with
-// the overhang unpainted white, and those shots were approved as baselines before anyone
-// noticed.
-func TestTakeCutsTheViewportOutOfTheDocument(t *testing.T) {
+func TestTakeRefusesAWindowSurfaceCapture(t *testing.T) {
 	argsPath := fakePinchtab(t, positional(40, 100))
-	t.Setenv("VISION_TEST_PLAIN", `{"url":"http://localhost:3000/cart",
-	  "image":{"coordinateSpace":"viewport","devicePixelRatio":1,"viewport":{"w":30,"h":20,"scrollX":5,"scrollY":50}}}`)
 	t.Setenv("VISION_TEST_CAPTURE", `{"url":"http://localhost:3000/cart",
-	  "image":{"coordinateSpace":"document","devicePixelRatio":1,"viewport":{"w":30,"h":20,"scrollX":5,"scrollY":50}},
-	  "snapshot":{"nodes":[{"role":"button","name":"Withdraw","depth":3,"visible":true,"boundingBox":{"x":8,"y":55,"w":12,"h":4}}]}}`)
-	shot, err := Take(context.Background(), "")
-	if err != nil {
-		t.Fatal(err)
+	  "image":{"coordinateSpace":"viewport","devicePixelRatio":1,"viewport":{"w":30,"h":20,"scrollX":5,"scrollY":50}}}`)
+	if _, err := Take(context.Background(), ""); !errors.Is(err, errWindowSurface) {
+		t.Fatalf("want errWindowSurface, got %v", err)
 	}
 	args, _ := os.ReadFile(argsPath)
-	lines := captureCalls(args)
-	if len(lines) != 2 || strings.Contains(lines[0], "--beyond-viewport") || !strings.Contains(lines[1], "capture --json --beyond-viewport") {
-		t.Fatalf("want a plain capture, then a whole-document render: %s", args)
+	if lines := captureCalls(args); len(lines) != 1 || strings.Contains(lines[0], "--beyond-viewport") {
+		t.Fatalf("want one plain capture and no whole-document render: %s", args)
 	}
 	if !strings.Contains(string(args), "--filter all") {
 		t.Fatalf("capture did not ask for the paired snapshot: %s", args)
-	}
-	if want := []store.Element{{Role: "button", Name: "Withdraw", Depth: 3, X: 3, Y: 5, W: 12, H: 4}}; !slices.Equal(shot.Elements, want) {
-		t.Fatalf("Take lost the crop-relative snapshot: %#v", shot.Elements)
-	}
-	img, err := png.Decode(bytes.NewReader(shot.PNG))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if b := img.Bounds(); b.Dx() != 30 || b.Dy() != 20 {
-		t.Fatalf("shot is %v, want the 30x20 viewport", b)
-	}
-	if r, g, _, _ := img.At(img.Bounds().Min.X, img.Bounds().Min.Y).RGBA(); r>>8 != 5 || g>>8 != 50 {
-		t.Fatalf("shot starts at document (%d,%d), want the scroll offset (5,50)", r>>8, g>>8)
 	}
 }
 

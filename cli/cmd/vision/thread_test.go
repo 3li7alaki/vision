@@ -165,7 +165,7 @@ while [ "$#" -gt 0 ]; do
   fi
   shift
 done
-printf '%s\n' '{"url":"http://localhost/cart","image":{"viewport":{"w":1,"h":1}}}'
+printf '%s\n' '{"url":"http://localhost/cart","image":{"coordinateSpace":"viewport","viewport":{"w":1,"h":1}}}'
 `
 	if err := os.WriteFile(filepath.Join(dir, "pinchtab"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
