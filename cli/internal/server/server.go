@@ -222,6 +222,82 @@ type Server struct {
 	clients map[chan Item]struct{}
 	// trustedUser names the one tailnet login allowed to review from another device (remote.go).
 	trustedUser func() string
+	pending     pendingCounts
+}
+
+const pendingRefresh = time.Hour
+
+type pendingCounts struct {
+	mu     sync.Mutex
+	byID   map[string]int
+	loaded bool
+}
+
+func (c *pendingCounts) loadLocked() error {
+	ids, err := store.ProjectIDs()
+	if err != nil {
+		return err
+	}
+	byID := make(map[string]int, len(ids))
+	for _, id := range ids {
+		n, err := PendingCountFor(id)
+		if err != nil {
+			return err
+		}
+		byID[id] = n
+	}
+	c.byID, c.loaded = byID, true
+	return nil
+}
+
+func (c *pendingCounts) sumLocked() int {
+	total := 0
+	for _, n := range c.byID {
+		total += n
+	}
+	return total
+}
+
+func (c *pendingCounts) total() (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.loaded {
+		if err := c.loadLocked(); err != nil {
+			return 0, err
+		}
+	}
+	return c.sumLocked(), nil
+}
+
+func (c *pendingCounts) touched(project string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.loaded {
+		if err := c.loadLocked(); err != nil {
+			fmt.Fprintln(os.Stderr, "vision: count pending:", err)
+			return
+		}
+	} else if n, err := PendingCountFor(project); err == nil {
+		c.byID[project] = n
+	} else {
+		fmt.Fprintln(os.Stderr, "vision: count pending:", err)
+		return
+	}
+	if err := store.WritePending(c.sumLocked()); err != nil {
+		fmt.Fprintln(os.Stderr, "vision: write pending count:", err)
+	}
+}
+
+func (c *pendingCounts) reload() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.loadLocked(); err != nil {
+		fmt.Fprintln(os.Stderr, "vision: count pending:", err)
+		return
+	}
+	if err := store.WritePending(c.sumLocked()); err != nil {
+		fmt.Fprintln(os.Stderr, "vision: write pending count:", err)
+	}
 }
 
 func New() *Server {
@@ -252,6 +328,11 @@ func (s *Server) Handler() http.Handler {
 }
 
 func (s *Server) ListenAndServe() error {
+	lock, err := store.LockDaemon()
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	// Only the daemon owns retention. CLI reads must never sweep another session's
 	// state, and handler-only callers (including tests) must not start background work.
 	sweep := func(now time.Time) {
@@ -268,6 +349,19 @@ func (s *Server) ListenAndServe() error {
 	defer ticker.Stop()
 	done := make(chan struct{})
 	defer close(done)
+	s.pending.reload()
+	refresh := time.NewTicker(pendingRefresh)
+	defer refresh.Stop()
+	go func() {
+		for {
+			select {
+			case <-refresh.C:
+				s.pending.reload()
+			case <-done:
+				return
+			}
+		}
+	}()
 	go func() {
 		for {
 			select {
@@ -347,6 +441,7 @@ func (s *Server) snap(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusInternalServerError, err)
 		return
 	}
+	s.pending.touched(req.Project.ID)
 	snaps, err := store.Snaps(req.Project.ID)
 	if err != nil {
 		problem(w, http.StatusInternalServerError, err)
@@ -459,6 +554,7 @@ func (s *Server) verdict(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusInternalServerError, err)
 		return
 	}
+	s.pending.touched(req.Project)
 	if req.Verdict == "ok" {
 		snaps, err := store.Snaps(req.Project)
 		if err != nil {
@@ -556,6 +652,7 @@ func (s *Server) withdraw(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Variant = pending[0].Variant
 	digests := make([]string, 0, len(pending))
+	defer s.pending.touched(req.Project)
 	for _, snap := range pending {
 		withdrawal := store.Withdrawal{SchemaVersion: store.SchemaVersion, TS: time.Now().UTC(), Key: req.Key, Variant: req.Variant, Digest: snap.Digest, Session: req.Session, Thread: req.Thread}
 		if err := store.AppendWithdrawal(req.Project, withdrawal); err != nil {
@@ -700,6 +797,7 @@ func (s *Server) retire(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusNotFound, fmt.Errorf("%s is already retired on this thread", filterTarget(req.Pattern, req.Variant, req.Dims)))
 		return
 	}
+	defer s.pending.touched(req.Project)
 	for _, review := range retired {
 		withdrawal := store.Withdrawal{SchemaVersion: store.SchemaVersion, TS: time.Now().UTC(), Key: review.Key, Variant: review.Variant, Digest: review.Digest, Session: req.Session, Thread: req.Thread, Reason: req.Reason}
 		if err := store.AppendWithdrawal(req.Project, withdrawal); err != nil {
@@ -772,7 +870,7 @@ func render(free string, regions []store.Region) string {
 }
 
 func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
-	pending, err := PendingCount()
+	pending, err := s.pending.total()
 	if err != nil {
 		problem(w, http.StatusInternalServerError, err)
 		return

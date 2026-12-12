@@ -840,8 +840,7 @@ func status(args []string) error {
 		}
 		openFlags = len(flags)
 	}
-	client := &http.Client{Timeout: healthProbeTimeout}
-	resp, err := client.Get(endpoint + "/health")
+	daemonPending, err := daemonPendingCount()
 	if err != nil {
 		if *asJSON {
 			out := map[string]any{"schemaVersion": 1, "running": false, "pending": 0, "url": view}
@@ -855,18 +854,10 @@ func status(args []string) error {
 		fmt.Println("vision off at", view)
 		return errors.New("daemon unavailable, run `vision on`")
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("daemon unhealthy: %s", resp.Status)
-	}
-	var health struct {
-		Pending int `json:"pending"`
-	}
-	_ = json.NewDecoder(resp.Body).Decode(&health)
 	// A review waiting in another repo is not this repo's work. Inside a project, `pending`
 	// is that project's count and the daemon-wide figure moves to `pendingAll`; outside one
 	// there is nothing to scope to, so `pending` stays the daemon-wide total.
-	pending, scope := health.Pending, ""
+	pending, scope := daemonPending, ""
 	if projectErr == nil {
 		if n, err := server.PendingCountForSession(project.ID, *session); err == nil {
 			pending, scope = n, project.Name
@@ -875,7 +866,7 @@ func status(args []string) error {
 		}
 	}
 	if *asJSON {
-		out := map[string]any{"schemaVersion": 1, "running": true, "pending": pending, "pendingAll": health.Pending, "url": view}
+		out := map[string]any{"schemaVersion": 1, "running": true, "pending": pending, "pendingAll": daemonPending, "url": view}
 		if *session != "" {
 			out["session"] = *session
 			out["openFlags"] = openFlags
@@ -920,7 +911,32 @@ func waitHealthy(healthURL string, timeout time.Duration) error {
 	return fmt.Errorf("daemon did not become healthy within %s", timeout)
 }
 
+func daemonPendingCount() (int, error) {
+	if store.DaemonRunning() {
+		if n, ok := store.ReadPending(); ok {
+			return n, nil
+		}
+	}
+	client := &http.Client{Timeout: healthProbeTimeout}
+	resp, err := client.Get(endpoint + "/health")
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("daemon unhealthy: %s", resp.Status)
+	}
+	var health struct {
+		Pending int `json:"pending"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&health)
+	return health.Pending, nil
+}
+
 func healthy() error {
+	if store.DaemonRunning() {
+		return nil
+	}
 	client := &http.Client{Timeout: time.Second}
 	resp, err := client.Get(endpoint + "/health")
 	if err != nil {
