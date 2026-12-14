@@ -16,34 +16,13 @@ a judge of whether an interface is good. The agent puts the page into the state 
 photographing and presses the shutter. Anything that navigates, scripts, seeds, logs in, or
 asserts correctness does not belong in this repository, no matter how convenient it would be.
 
-## Layout
+## Dependencies
 
-```text
-cli/                        Go module, module name `vision`
-  cmd/vision/               main, flag parsing, exit codes
-  internal/store/           paths, project identity, index and notes records
-  internal/diff/            content hashing, pixel compare, conditions guard
-  internal/capture/         pinchtab shell-out and response parsing
-  internal/server/          HTTP, SSE, embedded gallery, element lookup for annotations
-  internal/icon/            project logos for the gallery sidebar
-  internal/gallery/         gallery.html and assets, served via go:embed
-skills/vision/SKILL.md      how another agent uses vision
-docs/principles.md          the boundaries, and why they hold
-```
-
-Go 1.26. No third-party dependencies. Standard library only, including the pixel diff on
+No third-party dependencies. Standard library only, including the pixel diff on
 `image/png`. A dependency in this repository needs a reason that survives the question "what
 would twenty lines of `image` package cost instead".
 
 ## Build and test
-
-```bash
-cd cli
-gofmt -l .            # must print nothing
-go vet ./...
-go build ./...
-go test ./... -count=1
-```
 
 Tests must cover project identity and key parsing, the content hash and pixel diff, the
 conditions guard, and the notes cursor. The gallery is checked by a human looking at it; do not
@@ -141,21 +120,6 @@ $VISION_STATE_HOME/                       # else $XDG_DATA_HOME/vision, else ~/.
     cursors/, sessions/                    # per-thread cursors and session-to-thread joins
 ```
 
-Project identity is the SHA-256 of the canonical Git remote URL plus the repository root path,
-taking the same approach mint does. **Linked worktrees of one repository are one project.** A
-SlayZone task worktree must not fork a fresh gallery with no baselines; that would fail on
-exactly the branch where UI is being changed.
-
-Only when Git reports `not a git repository`, project identity falls back to the absolute
-directory path with symlinks resolved. Other Git failures remain errors. The ID is the
-SHA-256 of a NUL byte followed by that path, keeping it separate from Git identities.
-Root and worktree use that path, the name is its base name,
-and Git metadata stays empty. A non-repo project is keyed by the exact directory, so running
-from a subdirectory is a different project.
-
-Branch, worktree path, commit sha, dirty-tree state, and session id are fields on each snap
-record, never directory levels. Baselines are per key and variant, and branch-agnostic.
-
 **The ledger is permanent, the film is not.** `index.jsonl` and `notes.jsonl` are text, they
 are tiny, and they are never deleted or rewritten. Shot PNGs are ~100KB each and are pruned
 when a verdict lands: what survives is everything still pending, the current baseline, and
@@ -172,16 +136,6 @@ correct fix; it roughly triples the state logic and is not worth it until it bit
 ```
 
 ## Records
-
-`index.jsonl`, one line per snap:
-
-```json
-{"schemaVersion":1,"ts":"2026-08-10T14:22:03Z","key":"checkout/empty-cart",
- "variant":"mobile-dark","digest":"sha256:...","branch":"feat/checkout","sha":"4f2a1c9",
- "dirty":true,"worktree":"/Users/x/dev/shop","session":"ae81a5f3",
- "conditions":{"width":375,"height":812,"dpr":2,"url":"http://localhost:3000/checkout",
- "scheme":"dark"}}
-```
 
 `notes.jsonl`, one line per verdict:
 
@@ -205,10 +159,7 @@ On a recording, each region also carries `t`, the second of the video it was pla
 the rendered line shows it: `[1] issue 0:01.3 at 40,300: box should be red`. The snap record
 carries `media` (`video/mp4` or `video/webm`); absent means a PNG.
 
-`withdrawn.jsonl`, one line per shot an agent withdrew with `vision discard`. It is a separate
-file so `notes.jsonl` stays human verdicts only and nothing that reads notes has to filter.
-
-All three are append-only. A review is one key and variant at one digest: identical pixels
+`index.jsonl`, `notes.jsonl` and `withdrawn.jsonl` are append-only. A review is one key and variant at one digest: identical pixels
 under two keys are two reviews. A review is pending until it is decided by a note, withdrawn,
 or superseded by a newer snap of the same key and variant on the same thread; all three are
 derived by folding the ledgers over the index, and nothing rewrites a line of any of them.
