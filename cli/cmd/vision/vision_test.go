@@ -1072,3 +1072,17 @@ func TestHelpListsSelectorFlag(t *testing.T) {
 		t.Fatalf("help lost the selector flag: %v %q", err, out)
 	}
 }
+
+func TestSnapRefusesATemporaryFolder(t *testing.T) {
+	t.Setenv("VISION_STATE_HOME", t.TempDir())
+	t.Setenv("VISION_SESSION_ID", "scratch-test")
+	t.Chdir(t.TempDir())
+	for _, args := range [][]string{{"snap", "cart/empty"}, {"snap", "cart/empty", "--json"}} {
+		if err := run(args); err == nil || !strings.Contains(err.Error(), "temporary folder") {
+			t.Fatalf("%v from a temporary folder: err=%v, want a refusal", args, err)
+		}
+	}
+	if _, err := filingProject(); err == nil {
+		t.Fatal("filingProject accepted a temporary folder")
+	}
+}

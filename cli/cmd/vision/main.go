@@ -308,7 +308,7 @@ func snap(args []string) error {
 	} else if err := store.ParseVariant(*variant); err != nil {
 		return err
 	}
-	project, err := store.Identify(".")
+	project, err := filingProject()
 	if err != nil {
 		return err
 	}
@@ -339,6 +339,20 @@ func snap(args []string) error {
 	}
 	req := server.SnapRequest{Project: project, Key: key, Variant: *variant, Dims: dims, Meta: meta, Note: *note, Session: id, Thread: thread, PNG: base64.StdEncoding.EncodeToString(shot.PNG), Capture: shot.Conditions, Elements: shot.Elements}
 	return submitSnap(req, *asJSON)
+}
+
+func filingProject() (store.Project, error) {
+	project, err := store.Identify(".")
+	if err != nil || project.Branch != "" || project.SHA != "" {
+		return project, err
+	}
+	for _, tmp := range []string{os.TempDir(), "/tmp"} {
+		root, err := filepath.EvalSymlinks(tmp)
+		if err == nil && (project.Root == root || strings.HasPrefix(project.Root, root+string(filepath.Separator))) {
+			return store.Project{}, fmt.Errorf("%s is a temporary folder, not a project: run vision from the folder of the project you are shooting", project.Root)
+		}
+	}
+	return project, nil
 }
 
 // Base64 of 15 MB leaves room for JSON under the daemon's 20 MB request cap.
@@ -409,7 +423,7 @@ func add(args []string) error {
 	if err != nil {
 		return err
 	}
-	project, err := store.Identify(".")
+	project, err := filingProject()
 	if err != nil {
 		return err
 	}
