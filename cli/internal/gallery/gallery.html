@@ -1006,7 +1006,7 @@
   let layer = 0;           // index into modes(current())
   let peeking = false;     // `b` held
   let cut = null;          // swipe divider, CSS px from the frame's left edge
-  let pendingVerdict = null; // {timer, item, verdict, note}
+  let pendingVerdicts = []; // newest last: {judged, verdict, note, label, at, timer}
   let doneCount = 0;
 
   // Opened straight off disk there is no daemon to talk to, so fall back to sample cards.
@@ -2198,39 +2198,45 @@
     const it = current();
     if (!it) return;
     if (kind === 'flag' && !note && !notesOf(it).length) return openNote('flag');
-    flushVerdict();
 
     // Ascending index order throughout, and removal walks it backwards, so undo can put
     // every card back at the position it actually came from instead of at the cursor.
     const rows = whole ? groupRows() : [at];
     const judged = rows.map(i => ({ item: queue[i], index: i }));
     judged.forEach(({ item }) => taken.add(rid(item)));
+    doneCount += judged.length;
     refilter();
     at = Math.max(0, Math.min(rows[0], queue.length - 1));
     render();
 
     const verb = kind === 'ok' ? 'ok' : 'flagged';
-    el.toastWhat.textContent = judged.length > 1
-      ? `${verb} all ${judged.length} of ${it.key}`
-      : `${verb} ${it.key}`;
-    el.toast.style.setProperty('--undo-ms', `${UNDO_MS}ms`);
+    const p = {
+      judged, verdict: kind, note: note || '', at: Date.now(),
+      label: judged.length > 1 ? `${verb} all ${judged.length} of ${it.key}` : `${verb} ${it.key}`,
+    };
+    p.timer = setTimeout(() => flushOne(p), UNDO_MS);
+    pendingVerdicts.push(p);
+    showToast(p);
+  }
+
+  function showToast(p) {
+    el.toastWhat.textContent = p.label;
+    el.toast.style.setProperty('--undo-ms', `${Math.max(0, UNDO_MS - (Date.now() - p.at))}ms`);
     el.toast.classList.remove('show');
     void el.toast.offsetWidth;               // restart the drain animation
     el.toast.classList.add('show');
-
-    pendingVerdict = {
-      judged, verdict: kind, note: note || '',
-      timer: setTimeout(flushVerdict, UNDO_MS),
-    };
   }
 
   function flushVerdict() {
-    const p = pendingVerdict;
-    if (!p) return;
-    pendingVerdict = null;
+    [...pendingVerdicts].forEach(flushOne);
+  }
+
+  function flushOne(p) {
+    const i = pendingVerdicts.indexOf(p);
+    if (i < 0) return;
+    pendingVerdicts.splice(i, 1);
     clearTimeout(p.timer);
-    el.toast.classList.remove('show');
-    doneCount += p.judged.length;
+    if (!pendingVerdicts.length) el.toast.classList.remove('show');
     if (mock) return;
     // One post per card even for a group verdict. The store is append-only and each shot
     // carries its own digest, so a batch endpoint would save a round trip and cost the
@@ -2251,9 +2257,10 @@
           regions: notesOf(item).filter(n => n.text)
             .map(({ x, y, w, h, tone, text, flow, t }) => ({ x, y, w, h, tone, text, flow, ...(t != null ? { t } : {}) })),
         }),
-      }).catch(() => {
+      }).then(r => { if (!r.ok) throw new Error(`verdict ${r.status}`); }).catch(() => {
         // Never lose the reviewer's words: put the card back and say so.
         taken.delete(rid(item));
+        doneCount -= 1;
         refilter();
         render();
         el.stat.className = 'stat warn';
@@ -2263,14 +2270,15 @@
   }
 
   function undo() {
-    const p = pendingVerdict;
+    const p = pendingVerdicts.pop();
     if (!p) return;
     clearTimeout(p.timer);
-    pendingVerdict = null;
-    el.toast.classList.remove('show');
+    const prev = pendingVerdicts[pendingVerdicts.length - 1];
+    if (prev) showToast(prev); else el.toast.classList.remove('show');
     // Cards come back where they were because the view is derived from the server's order,
     // not from a list this page spliced.
     p.judged.forEach(({ item }) => taken.delete(rid(item)));
+    doneCount -= p.judged.length;
     refilter();
     const back = queue.findIndex(q => rid(q) === rid(p.judged[0].item));
     go(back >= 0 ? back : p.judged[0].index);
