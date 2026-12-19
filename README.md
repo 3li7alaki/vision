@@ -93,6 +93,15 @@ same id resolved above. Without `--session`, notes keep the shared project curso
 keeps the project-wide count. A verdict for identical content captured by two sessions belongs
 to both.
 
+With `--session`, notes and status read every project where that session's thread has snaps,
+plus the folder you run them from, so a verdict on work snapped in another repo still arrives.
+Each project keeps its own cursor. JSON notes carry a `project` name, text lines start with it
+when the notes span more than one project, and status adds `openFlagsByProject` when more than
+one project has open flags.
+Two projects with one name are told apart as `name (id8)`, the first 8 characters of their id.
+A project that cannot be read is named on stderr while the others still print, so a verdict
+whose cursor advanced is always delivered; the command fails only when no project could be read.
+
 `vision notes --session <id> --open` returns the latest open flag per key and variant without
 reading or advancing any cursor. It requires `--session` and cannot combine with `--unread`
 or `--since`. Re-snapping the same key and variant on that thread closes the flag, even with

@@ -127,6 +127,49 @@ func JoinThread(project, session, thread string) (string, error) {
 	return thread, nil
 }
 
+type SessionProject struct {
+	ID   string
+	Name string
+}
+
+func SessionProjects(session string) ([]SessionProject, error) {
+	ids, err := ProjectIDs()
+	if session == "" || err != nil {
+		return nil, err
+	}
+	var out []SessionProject
+	for _, id := range ids {
+		thread, err := ThreadFor(id, session)
+		if err != nil {
+			return nil, err
+		}
+		snaps, err := Snaps(id)
+		if err != nil {
+			return nil, err
+		}
+		found, name := false, ""
+		for _, snap := range snaps {
+			if snap.ThreadID() != thread {
+				continue
+			}
+			found = true
+			if snap.Project != "" {
+				name = snap.Project
+			} else if snap.Worktree != "" {
+				name = filepath.Base(snap.Worktree)
+			}
+		}
+		if !found {
+			continue
+		}
+		if name == "" {
+			name = id[:min(8, len(id))]
+		}
+		out = append(out, SessionProject{ID: id, Name: name})
+	}
+	return out, nil
+}
+
 // OpenFlags is processing state derived from the ledger, never from a read cursor. A
 // cursor delivers a flag once, but compaction or a timed-out agent can lose that context.
 // Like Kafka committing after processing rather than after reading, a flag is done when

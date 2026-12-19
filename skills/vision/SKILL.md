@@ -115,6 +115,9 @@ When sessions share a repo, use `vision notes --session <id> --unread` with the 
 resolved above. It returns verdicts whose digest belongs to your thread's snaps and advances
 that thread's cursor. `--since` and `--flagged` also work with `--session`. Identical content captured
 by two sessions shares its verdict. Without `--session`, the cursor stays project-wide.
+With `--session`, notes and status cover every project your thread snapped in, not only the
+folder you run them from: each note carries its `project`, and `openFlags` is the sum, split
+in `openFlagsByProject` when more than one project has open flags.
 `vision status --session <id> --json` reports your thread's `pending` and `openFlags` counts
 and includes the requested session id. Use `vision notes --session <id> --open` after context
 loss to recover the latest open flag per key and variant without reading or moving a cursor.

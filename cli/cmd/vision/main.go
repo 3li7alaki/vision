@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -652,30 +653,49 @@ func notes(args []string) error {
 	if invalid {
 		return usage()
 	}
-	project, err := store.Identify(".")
-	if err != nil {
-		return err
-	}
-	var values []store.Note
-	if waitSet {
-		values, err = waitNotes(project.ID, *session, *wait)
-	} else if *open {
-		thread, resolveErr := store.ActiveThreadFor(project.ID, *session)
-		if resolveErr != nil {
-			return resolveErr
+	deadline := time.Now().Add(*wait)
+	project, projectErr := store.Identify(".")
+	scopes := []store.SessionProject{{ID: project.ID}}
+	if *session != "" {
+		var err error
+		if scopes, err = sessionProjects(*session, project, projectErr); err != nil {
+			return err
 		}
-		values, err = store.OpenFlags(project.ID, thread)
-	} else if *unread && *session != "" {
-		values, err = store.UnreadNotesForSession(project.ID, *session)
-	} else if *unread {
-		values, err = store.UnreadNotes(project.ID)
-	} else if *session != "" {
-		values, err = store.NotesForSession(project.ID, *session)
-	} else {
-		values, err = store.Notes(project.ID)
+	} else if projectErr != nil {
+		return projectErr
 	}
-	if err != nil {
-		return err
+	var values []sessionNote
+	if *session != "" {
+		values = []sessionNote{}
+	}
+	var failures []error
+	if waitSet {
+		found, failed, err := waitNotes(scopes, *session, deadline, *wait)
+		failures = failed
+		if err != nil {
+			reportFailures(failures)
+			return err
+		}
+		values = append(values, found...)
+	} else {
+		for _, scope := range scopes {
+			found, err := readNotes(scope.ID, *session, *open, *unread)
+			if err != nil && *session == "" {
+				return err
+			} else if err != nil {
+				failures = append(failures, fmt.Errorf("project %s: %w", scope.Name, err))
+			}
+			for _, n := range found {
+				values = append(values, sessionNote{Note: n, Project: scope.Name, projectID: scope.ID})
+			}
+		}
+	}
+	if len(failures) == len(scopes) {
+		return errors.Join(failures...)
+	}
+	reportFailures(failures)
+	if len(scopes) > 1 {
+		slices.SortStableFunc(values, func(a, b sessionNote) int { return a.TS.Compare(b.TS) })
 	}
 	if *since != 0 {
 		cutoff := time.Now().Add(-*since)
@@ -704,49 +724,167 @@ func notes(args []string) error {
 	if *asJSON {
 		return printJSON(map[string]any{"schemaVersion": 1, "notes": values})
 	}
+	var printed []store.SessionProject
 	for _, n := range values {
+		if !slices.ContainsFunc(printed, func(p store.SessionProject) bool { return p.ID == n.projectID }) {
+			printed = append(printed, store.SessionProject{ID: n.projectID, Name: n.Project})
+		}
+	}
+	labels := projectLabels(printed)
+	for _, n := range values {
+		if len(printed) > 1 {
+			fmt.Printf("%s: ", labels[n.projectID])
+		}
 		fmt.Printf("%s %s@%s: %s", n.Verdict, n.Key, n.Variant, n.Digest)
-		if n.Note != "" {
-			fmt.Printf(" %s", strings.ReplaceAll(n.Note, "\n", "\n    "))
+		if text := n.Note.Note; text != "" {
+			fmt.Printf(" %s", strings.ReplaceAll(text, "\n", "\n    "))
 		}
 		fmt.Println()
 	}
 	return nil
 }
 
-func waitNotes(project, session string, duration time.Duration) ([]store.Note, error) {
+type sessionNote struct {
+	store.Note
+	Project   string `json:"project,omitempty"`
+	projectID string
+}
+
+func reportFailures(failures []error) {
+	for _, err := range failures {
+		fmt.Fprintln(os.Stderr, "vision:", err)
+	}
+}
+
+func projectLabels(projects []store.SessionProject) map[string]string {
+	names := make(map[string]int)
+	for _, p := range projects {
+		names[p.Name]++
+	}
+	labels := make(map[string]string, len(projects))
+	for _, p := range projects {
+		labels[p.ID] = p.Name
+		if names[p.Name] > 1 {
+			labels[p.ID] = fmt.Sprintf("%s (%s)", p.Name, p.ID[:min(8, len(p.ID))])
+		}
+	}
+	used := make(map[string]bool, len(labels))
+	for _, p := range projects {
+		label := labels[p.ID]
+		if used[label] {
+			label = fmt.Sprintf("%s (%s)", p.Name, p.ID)
+		}
+		for n := 2; used[label]; n++ {
+			label = fmt.Sprintf("%s (%s) %d", p.Name, p.ID, n)
+		}
+		used[label] = true
+		labels[p.ID] = label
+	}
+	return labels
+}
+
+func sessionProjects(session string, cwd store.Project, cwdErr error) ([]store.SessionProject, error) {
+	found, err := store.SessionProjects(session)
+	if err != nil {
+		return nil, err
+	}
+	if cwdErr != nil {
+		if len(found) == 0 {
+			return nil, cwdErr
+		}
+		return found, nil
+	}
+	out := []store.SessionProject{{ID: cwd.ID, Name: cwd.Name}}
+	for _, p := range found {
+		if p.ID != cwd.ID {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+func readNotes(project, session string, open, unread bool) ([]store.Note, error) {
+	switch {
+	case open:
+		thread, err := store.ActiveThreadFor(project, session)
+		if err != nil {
+			return nil, err
+		}
+		return store.OpenFlags(project, thread)
+	case unread && session != "":
+		return store.UnreadNotesForSession(project, session)
+	case unread:
+		return store.UnreadNotes(project)
+	case session != "":
+		return store.NotesForSession(project, session)
+	default:
+		return store.Notes(project)
+	}
+}
+
+func waitNotes(projects []store.SessionProject, session string, deadline time.Time, duration time.Duration) ([]sessionNote, []error, error) {
+	timer := time.NewTimer(time.Until(deadline))
+	defer timer.Stop()
+	poll := time.NewTicker(time.Second)
+	defer poll.Stop()
+	lastSize := make(map[string]int64)
+	var failures []error
+	timeout := fmt.Errorf("no new verdicts after %s", duration)
+	for {
+		var out []sessionNote
+		var live []store.SessionProject
+		expired := false
+		for _, project := range projects {
+			if expired = !time.Now().Before(deadline); expired {
+				break
+			}
+			values, err := pollNotes(project.ID, session, lastSize)
+			if err != nil {
+				failures = append(failures, fmt.Errorf("project %s: %w", project.Name, err))
+				continue
+			}
+			live = append(live, project)
+			for _, n := range values {
+				out = append(out, sessionNote{Note: n, Project: project.Name, projectID: project.ID})
+			}
+		}
+		switch {
+		case len(out) > 0:
+			return out, failures, nil
+		case expired:
+			return nil, failures, timeout
+		case len(live) == 0:
+			return nil, failures, nil
+		}
+		projects = live
+		select {
+		case <-timer.C:
+			return nil, failures, timeout
+		case <-poll.C:
+		}
+	}
+}
+
+func pollNotes(project, session string, lastSize map[string]int64) ([]store.Note, error) {
 	dir, err := store.ProjectDir(project)
 	if err != nil {
 		return nil, err
 	}
-	deadline := time.NewTimer(duration)
-	defer deadline.Stop()
-	poll := time.NewTicker(time.Second)
-	defer poll.Stop()
-	lastSize := int64(-1)
-	for {
-		size := int64(0)
-		info, err := os.Stat(filepath.Join(dir, "notes.jsonl"))
-		if err == nil {
-			size = info.Size()
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return nil, err
-		}
-		if size != lastSize {
-			// Wait, --unread --session and the dotfiles hook deliberately share one cursor.
-			// Whichever reads first delivers the verdicts, so later reads do not repeat them.
-			values, err := store.UnreadNotesForSession(project, session)
-			if err != nil || len(values) > 0 {
-				return values, err
-			}
-			lastSize = size
-		}
-		select {
-		case <-deadline.C:
-			return nil, fmt.Errorf("no new verdicts after %s", duration)
-		case <-poll.C:
-		}
+	size := int64(0)
+	info, err := os.Stat(filepath.Join(dir, "notes.jsonl"))
+	if err == nil {
+		size = info.Size()
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
 	}
+	if last, seen := lastSize[project]; seen && last == size {
+		return nil, nil
+	}
+	values, err := store.UnreadNotesForSession(project, session)
+	if err == nil {
+		lastSize[project] = size
+	}
+	return values, err
 }
 
 func post(path string, input, output any) error {
@@ -834,33 +972,55 @@ func status(args []string) error {
 		return usage()
 	}
 	openFlags := 0
+	var flagged []store.SessionProject
+	openByID := make(map[string]int)
 	view := galleryURL
 	project, projectErr := store.Identify(".")
 	if projectErr == nil {
 		view = viewURL(project.Name, "")
 	}
 	if *session != "" {
-		if projectErr != nil {
-			return projectErr
-		}
-		thread, err := store.ActiveThreadFor(project.ID, *session)
+		projects, err := sessionProjects(*session, project, projectErr)
 		if err != nil {
 			return err
 		}
-		view = viewURL(project.Name, thread)
-		flags, err := store.OpenFlags(project.ID, thread)
-		if err != nil {
-			return err
+		most := -1
+		for _, p := range projects {
+			thread, err := store.ActiveThreadFor(p.ID, *session)
+			if err != nil {
+				return err
+			}
+			flags, err := store.OpenFlags(p.ID, thread)
+			if err != nil {
+				return err
+			}
+			openFlags += len(flags)
+			if len(flags) > 0 {
+				flagged = append(flagged, p)
+				openByID[p.ID] = len(flags)
+			}
+			if (projectErr == nil && p.ID == project.ID) || (projectErr != nil && len(flags) > most) {
+				view, most = viewURL(p.Name, thread), len(flags)
+			}
 		}
-		openFlags = len(flags)
+	}
+	addOpenFlags := func(out map[string]any) {
+		out["session"] = *session
+		out["openFlags"] = openFlags
+		if len(flagged) > 1 {
+			byProject := make(map[string]int)
+			for id, label := range projectLabels(flagged) {
+				byProject[label] = openByID[id]
+			}
+			out["openFlagsByProject"] = byProject
+		}
 	}
 	daemonPending, err := daemonPendingCount()
 	if err != nil {
 		if *asJSON {
 			out := map[string]any{"schemaVersion": 1, "running": false, "pending": 0, "url": view}
 			if *session != "" {
-				out["session"] = *session
-				out["openFlags"] = openFlags
+				addOpenFlags(out)
 			}
 			_ = printJSON(out)
 			return errors.New("daemon unavailable, run `vision on`")
@@ -882,8 +1042,7 @@ func status(args []string) error {
 	if *asJSON {
 		out := map[string]any{"schemaVersion": 1, "running": true, "pending": pending, "pendingAll": daemonPending, "url": view}
 		if *session != "" {
-			out["session"] = *session
-			out["openFlags"] = openFlags
+			addOpenFlags(out)
 		}
 		if scope != "" {
 			out["project"] = scope
