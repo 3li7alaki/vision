@@ -3,7 +3,6 @@
 > You drive the browser. vision takes the picture, keeps the film, and shows the human.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-black)](LICENSE)
-[![Site](https://img.shields.io/badge/site-vision.area--51.cloud-4338ca)](https://vision.area-51.cloud)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-support-ff5e5b?logo=kofi&logoColor=white)](https://ko-fi.com/3li7alaki)
 
 Your agent writes a screen, says it looks good, and commits. Nobody opened it. The code compiles,
@@ -161,8 +160,6 @@ independent of cursor delivery.
 - [AGENTS.md](AGENTS.md) is the contract for agents working on vision.
 - [skills/vision/SKILL.md](skills/vision/SKILL.md) is the contract for agents using it.
 - [docs/principles.md](docs/principles.md) covers the product boundaries.
-- [vision.area-51.cloud](https://vision.area-51.cloud) is the overview, with the rest of the lab
-  at [area-51.cloud](https://area-51.cloud).
 
 ## Support
 
